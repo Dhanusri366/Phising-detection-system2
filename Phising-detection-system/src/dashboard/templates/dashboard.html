@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Phishing Detection System{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h2>System Overview</h2>
+            <div>
+                <button class="btn btn-outline-primary me-2" onclick="generateReport()">
+                    <i class="bi bi-file-earmark-text me-1"></i> Generate Report
+                </button>
+                <button class="btn btn-primary" onclick="exportData()">
+                    <i class="bi bi-download me-1"></i> Export Data
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row" id="stats-container">
+    <div class="col-md-3 mb-4">
+        <div class="card stat-card border-0 shadow-sm">
+            <div class="card-body text-center">
+                <h1 class="display-4 text-primary" id="total-domains">0</h1>
+                <p class="text-muted">Total Domains</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-4">
+        <div class="card stat-card border-0 shadow-sm">
+            <div class="card-body text-center">
+                <h1 class="display-4 text-danger" id="phishing-domains">0</h1>
+                <p class="text-muted">Phishing Domains</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-4">
+        <div class="card stat-card border-0 shadow-sm">
+            <div class="card-body text-center">
+                <h1 class="display-4 text-warning" id="suspected-domains">0</h1>
+                <p class="text-muted">Suspected Domains</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-4">
+        <div class="card stat-card border-0 shadow-sm">
+            <div class="card-body text-center">
+                <h1 class="display-4 text-info" id="recent-alerts">0</h1>
+                <p class="text-muted">Recent Alerts (7 days)</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-8 mb-4">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="card-title mb-0">Recent Alerts</h5>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover" id="alerts-table">
+                        <thead>
+                            <tr>
+                                <th>Domain</th>
+                                <th>Timestamp</th>
+                                <th>Severity</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+                <div class="text-center">
+                    <a href="/alerts" class="btn btn-sm btn-outline-primary">View All Alerts</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4 mb-4">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="card-title mb-0">System Information</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <strong>Last Updated:</strong> <span id="last-updated">-</span>
+                </div>
+                <div class="mb-3">
+                    <strong>Status:</strong> <span class="badge bg-success">Operational</span>
+                </div>
+                <div class="mb-3">
+                    <strong>Monitoring Period:</strong> 90 days
+                </div>
+                <div>
+                    <strong>Next Scheduled Check:</strong> <span id="next-check">-</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card shadow-sm mt-4">
+            <div class="card-header bg-white">
+                <h5 class="card-title mb-0">Quick Actions</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#checkDomainModal">
+                        <i class="bi bi-search me-2"></i> Check Domain
+                    </button>
+                    <a href="/domains" class="btn btn-outline-secondary">
+                        <i class="bi bi-globe me-2"></i> View All Domains
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Load stats
+    function loadStats() {
+        fetch('/api/stats')
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    console.error('Error loading stats:', data.error);
+                    return;
+                }
+                
+                document.getElementById('total-domains').textContent = data.total_domains.toLocaleString();
+                document.getElementById('phishing-domains').textContent = data.phishing_domains.toLocaleString();
+                document.getElementById('suspected-domains').textContent = data.suspected_domains.toLocaleString();
+                document.getElementById('recent-alerts').textContent = data.recent_alerts.toLocaleString();
+                document.getElementById('last-updated').textContent = data.last_updated || '-';
+                
+                // Set next check time (2:00 AM next day)
+                const now = new Date();
+                const nextCheck = new Date(now);
+                nextCheck.setDate(nextCheck.getDate() + 1);
+                nextCheck.setHours(2, 0, 0, 0);
+                document.getElementById('next-check').textContent = nextCheck.toLocaleString();
+            })
+            .catch(error => {
+                console.error('Error loading stats:', error);
+            });
+    }
+    
+    // Load recent alerts
+    function loadRecentAlerts() {
+        fetch('/api/alerts?per_page=5')
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    console.error('Error loading alerts:', data.error);
+                    return;
+                }
+                
+                const tableBody = document.querySelector('#alerts-table tbody');
+                tableBody.innerHTML = '';
+                
+                data.alerts.forEach(alert => {
+                    const row = document.createElement('tr');
+                    
+                    // Format timestamp
+                    const timestamp = new Date(alert.timestamp);
+                    const formattedTime = timestamp.toLocaleString();
+                    
+                    // Create severity badge
+                    let severityClass = 'secondary';
+                    if (alert.severity === 'high') severityClass = 'danger';
+                    else if (alert.severity === 'medium') severityClass = 'warning';
+                    else if (alert.severity === 'low') severityClass = 'info';
+                    
+                    row.innerHTML = `
+                        <td>${alert.domain}</td>
+                        <td>${formattedTime}</td>
+                        <td><span class="badge bg-${severityClass}">${alert.severity}</span></td>
+                    `;
+                    
+                    tableBody.appendChild(row);
+                });
+                
+                if (data.alerts.length === 0) {
+                    tableBody.innerHTML = '<tr><td colspan="3" class="text-center">No alerts found</td></tr>';
+                }
+            })
+            .catch(error => {
+                console.error('Error loading alerts:', error);
+            });
+    }
+    
+    // Generate report
+    function generateReport() {
+        fetch('/api/reports?type=daily')
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    alert('Error generating report: ' + data.error);
+                    return;
+                }
+                
+                // Create a simple text report
+                const reportText = `
+Phishing Detection System - Daily Report
+Generated: ${new Date(data.generated_at).toLocaleString()}
+Time Period: ${data.time_period}
+
+Total Domains: ${data.total_domains}
+Phishing Domains: ${data.phishing_domains}
+Detection Rate: ${data.total_domains > 0 ? ((data.phishing_domains / data.total_domains) * 100).toFixed(2) : 0}%
+                `;
+                
+                // Create download link
+                const blob = new Blob([reportText], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `phishing-report-${new Date().toISOString().split('T')[0]}.txt`;
+                document.body.appendChild(a);
+                a.click();
+                document.body
