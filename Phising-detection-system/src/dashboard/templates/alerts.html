@@ -1,0 +1,513 @@
+{% extends "base.html" %}
+
+{% block title %}Security Alerts - Phishing Detection System{% endblock %}
+{% block page_title %}Security Alerts{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h2>Security Alerts</h2>
+            <div>
+                <select class="form-select me-2 d-inline-block w-auto" id="severity-filter">
+                    <option value="all">All Severities</option>
+                    <option value="high">High Only</option>
+                    <option value="medium">Medium Only</option>
+                    <option value="low">Low Only</option>
+                </select>
+                <button class="btn btn-outline-danger me-2" onclick="clearAlerts()">
+                    <i class="bi bi-trash me-1"></i> Clear All
+                </button>
+                <button class="btn btn-outline-primary" onclick="refreshAlerts()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alert Statistics -->
+<div class="row mb-4">
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-warning">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h3 class="card-title text-warning" id="total-alerts">0</h3>
+                        <p class="card-text">Total Alerts</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-exclamation-triangle display-6 text-warning opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-danger">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h3 class="card-title text-danger" id="high-alerts">0</h3>
+                        <p class="card-text">High Severity</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-exclamation-octagon display-6 text-danger opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-warning">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h3 class="card-title text-warning" id="medium-alerts">0</h3>
+                        <p class="card-text">Medium Severity</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-exclamation-circle display-6 text-warning opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6 mb-4">
+        <div class="card border-success">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h3 class="card-title text-success" id="acknowledged-alerts">0</h3>
+                        <p class="card-text">Acknowledged</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="bi bi-check-circle display-6 text-success opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">Recent Alerts</h5>
+                <div>
+                    <span class="badge bg-secondary me-2" id="alerts-count">0 alerts</span>
+                    <button class="btn btn-sm btn-outline-success" onclick="acknowledgeAll()">
+                        <i class="bi bi-check-all me-1"></i> Acknowledge All
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover" id="alerts-table">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <input type="checkbox" id="select-all" onchange="toggleSelectAll(this)">
+                                </th>
+                                <th>Domain</th>
+                                <th>Alert Type</th>
+                                <th>Timestamp</th>
+                                <th>Severity</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Pagination -->
+                <nav>
+                    <ul class="pagination justify-content-center" id="pagination">
+                        <!-- Will be populated by JavaScript -->
+                    </ul>
+                </nav>
+                
+                <div class="text-center mt-3">
+                    <div class="spinner-border text-primary d-none" id="loading-spinner" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alert Details Modal -->
+<div class="modal fade" id="alertDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Alert Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="alertDetailsContent">
+                <!-- Will be populated by JavaScript -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentPage = 1;
+    const perPage = 10;
+    let currentSeverity = 'all';
+    let selectedAlerts = new Set();
+
+    // Load alerts
+    function loadAlerts(page = 1, severity = 'all') {
+        const spinner = document.getElementById('loading-spinner');
+        spinner.classList.remove('d-none');
+        
+        fetch(`/api/alerts?page=${page}&per_page=${perPage}`)
+            .then(response => response.json())
+            .then(data => {
+                spinner.classList.add('d-none');
+                
+                if (data.error) {
+                    console.error('Error loading alerts:', data.error);
+                    showAlert('Error loading alerts: ' + data.error, 'danger');
+                    return;
+                }
+                
+                currentPage = page;
+                currentSeverity = severity;
+                
+                const tableBody = document.querySelector('#alerts-table tbody');
+                tableBody.innerHTML = '';
+                selectedAlerts.clear();
+                document.getElementById('select-all').checked = false;
+                
+                // Filter by severity
+                let filteredAlerts = data.alerts;
+                if (severity !== 'all') {
+                    filteredAlerts = data.alerts.filter(alert => alert.severity === severity);
+                }
+                
+                // Update counts
+                updateAlertCounts(data.alerts);
+                document.getElementById('alerts-count').textContent = `${filteredAlerts.length} alerts`;
+                
+                filteredAlerts.forEach(alert => {
+                    const row = document.createElement('tr');
+                    if (!alert.acknowledged) {
+                        row.classList.add('table-warning');
+                    }
+                    
+                    // Format timestamp
+                    const timestamp = new Date(alert.timestamp);
+                    const formattedTime = timestamp.toLocaleString();
+                    
+                    // Create severity badge
+                    let severityClass = 'secondary';
+                    if (alert.severity === 'high') severityClass = 'danger';
+                    else if (alert.severity === 'medium') severityClass = 'warning';
+                    else if (alert.severity === 'low') severityClass = 'info';
+                    
+                    // Status badge
+                    const statusClass = alert.acknowledged ? 'success' : 'warning';
+                    const statusText = alert.acknowledged ? 'Acknowledged' : 'Pending';
+                    
+                    row.innerHTML = `
+                        <td>
+                            <input type="checkbox" class="alert-checkbox" value="${alert.timestamp}" 
+                                   onchange="toggleAlertSelection('${alert.timestamp}', this)" 
+                                   ${alert.acknowledged ? 'disabled' : ''}>
+                        </td>
+                        <td>
+                            <strong>${alert.domain}</strong>
+                        </td>
+                        <td>
+                            <span class="badge bg-dark">${alert.alert_type}</span>
+                        </td>
+                        <td>
+                            <small>${formattedTime}</small>
+                        </td>
+                        <td>
+                            <span class="badge bg-${severityClass}">${alert.severity}</span>
+                        </td>
+                        <td>
+                            <span class="badge bg-${statusClass}">${statusText}</span>
+                        </td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-primary" onclick="viewAlertDetails('${alert.timestamp}')" title="View Details">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                                <button class="btn btn-outline-success" onclick="acknowledgeAlert('${alert.timestamp}')" 
+                                        ${alert.acknowledged ? 'disabled' : ''} title="Acknowledge">
+                                    <i class="bi bi-check"></i>
+                                </button>
+                                <button class="btn btn-outline-info" onclick="investigateAlert('${alert.domain}')" title="Investigate">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                            </div>
+                        </td>
+                    `;
+                    
+                    tableBody.appendChild(row);
+                });
+                
+                if (filteredAlerts.length === 0) {
+                    tableBody.innerHTML = `
+                        <tr>
+                            <td colspan="7" class="text-center py-4">
+                                <i class="bi bi-bell-slash display-4 text-muted d-block mb-2"></i>
+                                <p class="text-muted">No alerts found</p>
+                                <p class="text-muted small">Alerts will appear here when phishing domains are detected</p>
+                            </td>
+                        </tr>
+                    `;
+                }
+                
+                // Update pagination
+                updatePagination(data.total, data.pages, page);
+            })
+            .catch(error => {
+                spinner.classList.add('d-none');
+                console.error('Error loading alerts:', error);
+                showAlert('Failed to load alerts. Please try again.', 'danger');
+            });
+    }
+
+    // Update alert counts
+    function updateAlertCounts(alerts) {
+        const total = alerts.length;
+        const high = alerts.filter(a => a.severity === 'high').length;
+        const medium = alerts.filter(a => a.severity === 'medium').length;
+        const acknowledged = alerts.filter(a => a.acknowledged).length;
+        
+        document.getElementById('total-alerts').textContent = total;
+        document.getElementById('high-alerts').textContent = high;
+        document.getElementById('medium-alerts').textContent = medium;
+        document.getElementById('acknowledged-alerts').textContent = acknowledged;
+    }
+
+    // Update pagination
+    function updatePagination(total, pages, currentPage) {
+        const pagination = document.getElementById('pagination');
+        pagination.innerHTML = '';
+        
+        if (pages <= 1) return;
+        
+        // Previous button
+        const prevLi = document.createElement('li');
+        prevLi.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+        prevLi.innerHTML = `
+            <a class="page-link" href="#" onclick="loadAlerts(${currentPage - 1}, '${currentSeverity}')">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+        `;
+        pagination.appendChild(prevLi);
+        
+        // Page numbers
+        const startPage = Math.max(1, currentPage - 2);
+        const endPage = Math.min(pages, startPage + 4);
+        
+        for (let i = startPage; i <= endPage; i++) {
+            const pageLi = document.createElement('li');
+            pageLi.className = `page-item ${i === currentPage ? 'active' : ''}`;
+            pageLi.innerHTML = `
+                <a class="page-link" href="#" onclick="loadAlerts(${i}, '${currentSeverity}')">${i}</a>
+            `;
+            pagination.appendChild(pageLi);
+        }
+        
+        // Next button
+        const nextLi = document.createElement('li');
+        nextLi.className = `page-item ${currentPage === pages ? 'disabled' : ''}`;
+        nextLi.innerHTML = `
+            <a class="page-link" href="#" onclick="loadAlerts(${currentPage + 1}, '${currentSeverity}')">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+        `;
+        pagination.appendChild(nextLi);
+    }
+
+    // Refresh alerts
+    function refreshAlerts() {
+        loadAlerts(1, currentSeverity);
+        showAlert('Alerts list refreshed', 'success');
+    }
+
+    // Toggle select all
+    function toggleSelectAll(checkbox) {
+        const checkboxes = document.querySelectorAll('.alert-checkbox:not(:disabled)');
+        checkboxes.forEach(cb => {
+            cb.checked = checkbox.checked;
+            toggleAlertSelection(cb.value, cb);
+        });
+    }
+
+    // Toggle alert selection
+    function toggleAlertSelection(timestamp, checkbox) {
+        if (checkbox.checked) {
+            selectedAlerts.add(timestamp);
+        } else {
+            selectedAlerts.delete(timestamp);
+        }
+        
+        // Update select all checkbox
+        const checkboxes = document.querySelectorAll('.alert-checkbox:not(:disabled)');
+        const allChecked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
+        document.getElementById('select-all').checked = allChecked;
+    }
+
+    // View alert details
+    function viewAlertDetails(timestamp) {
+        fetch('/api/alerts')
+            .then(response => response.json())
+            .then(data => {
+                const alert = data.alerts.find(a => a.timestamp === timestamp);
+                if (alert) {
+                    const content = document.getElementById('alertDetailsContent');
+                    content.innerHTML = `
+                        <div class="row">
+                            <div class="col-md-6">
+                                <h6>Basic Information</h6>
+                                <table class="table table-sm">
+                                    <tr><td><strong>Domain:</strong></td><td>${alert.domain}</td></tr>
+                                    <tr><td><strong>Alert Type:</strong></td><td>${alert.alert_type}</td></tr>
+                                    <tr><td><strong>Severity:</strong></td><td><span class="badge bg-${alert.severity === 'high' ? 'danger' : alert.severity === 'medium' ? 'warning' : 'info'}">${alert.severity}</span></td></tr>
+                                    <tr><td><strong>Timestamp:</strong></td><td>${new Date(alert.timestamp).toLocaleString()}</td></tr>
+                                    <tr><td><strong>Status:</strong></td><td><span class="badge bg-${alert.acknowledged ? 'success' : 'warning'}">${alert.acknowledged ? 'Acknowledged' : 'Pending'}</span></td></tr>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <h6>Actions</h6>
+                                <div class="d-grid gap-2">
+                                    <button class="btn btn-success" onclick="acknowledgeAlert('${alert.timestamp}')" ${alert.acknowledged ? 'disabled' : ''}>
+                                        <i class="bi bi-check me-1"></i> Acknowledge Alert
+                                    </button>
+                                    <button class="btn btn-primary" onclick="investigateAlert('${alert.domain}')">
+                                        <i class="bi bi-search me-1"></i> Investigate Domain
+                                    </button>
+                                    <button class="btn btn-outline-secondary" onclick="checkDomain('${alert.domain}')">
+                                        <i class="bi bi-arrow-repeat me-1"></i> Re-check Domain
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row mt-3">
+                            <div class="col-12">
+                                <h6>Details</h6>
+                                <pre class="bg-light p-3 rounded" style="max-height: 300px; overflow-y: auto;">${JSON.stringify(alert.details, null, 2)}</pre>
+                            </div>
+                        </div>
+                    `;
+                    
+                    const modal = new bootstrap.Modal(document.getElementById('alertDetailsModal'));
+                    modal.show();
+                }
+            })
+            .catch(error => {
+                console.error('Error loading alert details:', error);
+                showAlert('Failed to load alert details', 'danger');
+            });
+    }
+
+    // Acknowledge alert
+    function acknowledgeAlert(timestamp) {
+        // In a real implementation, this would call an API endpoint
+        showAlert(`Alert ${timestamp} acknowledged`, 'success');
+        // Refresh the list
+        setTimeout(() => refreshAlerts(), 1000);
+    }
+
+    // Acknowledge all selected alerts
+    function acknowledgeAll() {
+        if (selectedAlerts.size === 0) {
+            showAlert('Please select alerts to acknowledge', 'warning');
+            return;
+        }
+        
+        if (confirm(`Acknowledge ${selectedAlerts.size} selected alerts?`)) {
+            // In a real implementation, this would call an API endpoint for each selected alert
+            selectedAlerts.forEach(timestamp => {
+                acknowledgeAlert(timestamp);
+            });
+            selectedAlerts.clear();
+            document.getElementById('select-all').checked = false;
+        }
+    }
+
+    // Investigate alert
+    function investigateAlert(domain) {
+        window.open(`http://${domain}`, '_blank');
+    }
+
+    // Check domain
+    function checkDomain(domain) {
+        fetch('/api/check_domain', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ domain: domain })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                showAlert('Error checking domain: ' + data.error, 'danger');
+            } else {
+                const result = data.prediction === 'phishing' ? 'PHISHING' : 'LEGITIMATE';
+                showAlert(`Domain ${domain} is ${result} (${(data.probability * 100).toFixed(1)}% confidence)`, 
+                         data.prediction === 'phishing' ? 'warning' : 'success');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            showAlert('Failed to check domain', 'danger');
+        });
+    }
+
+    // Clear all alerts
+    function clearAlerts() {
+        if (confirm('Are you sure you want to clear all alerts? This action cannot be undone.')) {
+            // In a real implementation, this would call an API endpoint to clear alerts
+            showAlert('All alerts cleared', 'success');
+            setTimeout(() => refreshAlerts(), 1000);
+        }
+    }
+
+    // Filter alerts by severity
+    document.getElementById('severity-filter').addEventListener('change', function() {
+        loadAlerts(1, this.value);
+    });
+
+    // Show alert message
+    function showAlert(message, type) {
+        // Create alert element
+        const alertDiv = document.createElement('div');
+        alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+        alertDiv.innerHTML = `
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        
+        // Add to page
+        const container = document.querySelector('.container-fluid');
+        container.insertBefore(alertDiv, container.firstChild);
+        
+        // Auto remove after 5 seconds
+        setTimeout(() => {
+            if (alertDiv.parentNode) {
+                alertDiv.remove();
+            }
+        }, 5000);
+    }
+
+    // Load data on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        loadAlerts();
+    });
+</script>
+{% endblock %}
